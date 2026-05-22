@@ -80,7 +80,7 @@ FIRMA         : cambio realizado por bigpela_scripts
         Add-Content -Path $ArchivoLog -Value $LogContent
         Write-Host "[ OK ] Log guardado en Documentos\log_bigpelascripts.txt`n" -ForegroundColor Green
         
-        $Reiniciar = Read-Host "¿Reiniciar ahora para aplicar cambios en red? (S/N)"
+        $Reiniciar = Read-Host "ï¿½Reiniciar ahora para aplicar cambios en red? (S/N)"
         if ($Reiniciar -match "^[sS]$") { Restart-Computer -Force }
     } catch {
         Write-Host "[ ERROR ] Hubo un fallo al cambiar el nombre: $($_.Exception.Message)" -ForegroundColor Red
@@ -285,6 +285,69 @@ function Invoke-Activation {
     Pause
 }
 
+# --- MODULO 9: GESTION DHCP / IP ESTATICA ---
+function Set-IpConfiguration {
+    Show-Header
+    Write-Host "[ CONSOLA ] Gestor de Configuracion IPv4" -ForegroundColor Cyan
+    Write-Host "[ ACCION ] Leyendo estado del adaptador de red...`n" -ForegroundColor DarkGray
+    
+    # Toma el primer adaptador activo
+    $Adapter = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1
+    if (-not $Adapter) {
+        Write-Host "[ ERROR ] No se encontro ningun adaptador de red activo o conectado." -ForegroundColor Red
+        Pause
+        return
+    }
+    
+    $InterfaceAlias = $Adapter.InterfaceAlias
+    $IPInfo = Get-NetIPAddress -InterfaceAlias $InterfaceAlias -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    $DHCPEnabled = (Get-NetIPInterface -InterfaceAlias $InterfaceAlias -AddressFamily IPv4).Dhcp
+    
+    Write-Host "[ INFO ] Adaptador Activo : $InterfaceAlias" -ForegroundColor Yellow
+    Write-Host "[ INFO ] Direccion IP     : $($IPInfo.IPAddress)" -ForegroundColor Yellow
+    
+    if ($DHCPEnabled -eq 'Enabled') {
+        Write-Host "[ ESTATUS ] Modo actual   : DHCP (Automatico)`n" -ForegroundColor Green
+    } else {
+        Write-Host "[ ESTATUS ] Modo actual   : IP ESTATICA (Manual)`n" -ForegroundColor DarkYellow
+    }
+    
+    Write-Host " [1] Cambiar a DHCP (Automatico)"
+    Write-Host " [2] Configurar IP Estatica (Manual)"
+    Write-Host " [0] Cancelar y Volver al menu"
+    $opcion = Read-Host "`n Elija una opcion"
+    
+    if ($opcion -eq '1') {
+        Write-Host "`n[ ACCION ] Habilitando DHCP..." -ForegroundColor DarkGray
+        Set-NetIPInterface -InterfaceAlias $InterfaceAlias -Dhcp Enabled
+        Set-DnsClientServerAddress -InterfaceAlias $InterfaceAlias -ResetServerAddresses
+        Restart-NetAdapter -Name $InterfaceAlias
+        Write-Host "[ OK ] El adaptador ahora esta recibiendo IP por DHCP." -ForegroundColor Green
+        Pause
+    }
+    elseif ($opcion -eq '2') {
+        Write-Host "`n[ INFO ] Configuracion Manual. (Usar longitud de mascara, ej: 24 para 255.255.255.0)" -ForegroundColor Yellow
+        $NuevaIP = Read-Host " Ingrese la nueva IP (Ej: 192.168.1.50)"
+        $Mascara = Read-Host " Ingrese la longitud de mascara (Ej: 24)"
+        $Puerta = Read-Host " Ingrese la Puerta de Enlace (Gateway)"
+        $DNS = Read-Host " Ingrese el DNS primario (Ej: 8.8.8.8)"
+        
+        Write-Host "`n[ ACCION ] Aplicando IP Estatica..." -ForegroundColor DarkGray
+        
+        try {
+            # Limpiamos la conf vieja y metemos la nueva
+            Remove-NetIPAddress -InterfaceAlias $InterfaceAlias -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
+            New-NetIPAddress -InterfaceAlias $InterfaceAlias -IPAddress $NuevaIP -PrefixLength $Mascara -DefaultGateway $Puerta -ErrorAction Stop | Out-Null
+            Set-DnsClientServerAddress -InterfaceAlias $InterfaceAlias -ServerAddresses $DNS
+            
+            Write-Host "[ OK ] IP Estatica configurada correctamente." -ForegroundColor Green
+            Write-Host "[ AVISO ] Recorda asentar esta IP en el Excel de reservas del servidor DHCP." -ForegroundColor Yellow
+        } catch {
+            Write-Host "[ ERROR ] Fallo al configurar IP: $($_.Exception.Message)" -ForegroundColor Red
+        }
+        Pause
+    }
+}
 
 # --- BUCLE DEL MENU PRINCIPAL ---
 $menuLoop = $true
@@ -300,6 +363,7 @@ while ($menuLoop) {
     Write-Host " [6] Resetear Cola de Impresion (Spooler Stuck)" -ForegroundColor Cyan
     Write-Host " [7] Provisionar Usuario Local (SistemasAdmin + OOBE Bypass)" -ForegroundColor Cyan
     Write-Host " [8] Activacion de Windows Office" -ForegroundColor Yellow
+    Write-Host " [9] Protocolo DHCP - MANUAL" -ForegroundColor Cyan
     Write-Host " [Q] Salir del Sistema" -ForegroundColor Red
     Write-Host ""
     
@@ -314,6 +378,7 @@ while ($menuLoop) {
         '6' { Reset-PrintSpooler }
         '7' { Provision-AdminAccount }
         '8' { Invoke-Activation }
+        '9' {set-IpConfiguration }
         'Q' { $menuLoop = $false }
         'q' { $menuLoop = $false }
         default { 
