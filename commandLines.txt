@@ -1,0 +1,5 @@
+Invoke-ps2exe -inputFile "D:\TOOLKITS.B1GPELA2.ps1" -outputFile "D:\TOOLKITS.B1GPELA.exe" -iconFile "D:\shield.ico" -requireAdmin
+
+
+
+Set-ExecutionPolicy Bypass -Scope Process -Force
